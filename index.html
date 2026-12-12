@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="コピペ">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>コピペ</title>
+<style>
+:root{
+  --bg:#f5f4f0;--card:#fff;--ink:#1c1c1c;--sub:#76746e;--line:#e4e2dc;
+  --accent:#2f6fde;--accent-ink:#fff;--ok:#1f8a4c;--danger:#c8382f;--chip:#e9e7e1;
+  --r:14px;--safe-b:env(safe-area-inset-bottom);--safe-t:env(safe-area-inset-top);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#161616;--card:#222;--ink:#f0efeb;--sub:#9c9a94;--line:#333;--chip:#2c2c2c;--accent:#5b8ff0}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;
+  font-size:16px;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,textarea{font:inherit;color:var(--ink)}
+.hidden{display:none!important}
+.wrap{max-width:720px;margin:0 auto;padding:calc(var(--safe-t) + 12px) 16px calc(var(--safe-b) + 110px)}
+
+/* login */
+#login{max-width:380px;margin:0 auto;padding:calc(var(--safe-t) + 18vh) 24px 40px}
+#login h1{font-size:28px;margin:0 0 6px}
+#login p{color:var(--sub);margin:0 0 24px}
+.field{width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:10px;font-size:16px}
+.btn{display:block;width:100%;padding:14px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.ghost{background:var(--chip);color:var(--ink)}
+.btn.danger{background:none;color:var(--danger)}
+.err{color:var(--danger);font-size:14px;min-height:20px;margin-top:8px}
+
+/* header */
+header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+header h1{font-size:22px;margin:0;flex:1}
+.icon-btn{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;color:var(--sub)}
+.icon-btn:active{background:var(--chip)}
+.pill{padding:8px 14px;border-radius:20px;background:var(--chip);font-size:14px;font-weight:600}
+.pill.on{background:var(--accent);color:var(--accent-ink)}
+#offline{font-size:12px;color:var(--danger);font-weight:600}
+
+/* sets */
+#sets{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none;margin:0 -16px;padding-left:16px;padding-right:16px}
+#sets::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:9px 16px;border-radius:20px;background:var(--chip);font-size:15px;white-space:nowrap}
+.chip.on{background:var(--ink);color:var(--bg);font-weight:600}
+.chip.add{color:var(--sub)}
+.setbar{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 10px;color:var(--sub);font-size:13px}
+.setbar button{color:var(--sub);font-size:13px;padding:4px 0}
+
+/* items */
+#items{list-style:none;margin:0;padding:0}
+.card{background:var(--card);border-radius:var(--r);margin-bottom:10px;display:flex;align-items:stretch;
+  box-shadow:0 1px 0 rgba(0,0,0,.04);border:1px solid var(--line);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.card .main{flex:1;min-width:0;padding:13px 4px 13px 14px;text-align:left}
+.card .num{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.card .t{font-weight:600;margin:1px 0 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .b{color:var(--sub);font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-all}
+.card .more{width:48px;color:var(--sub);font-size:20px;flex:none}
+.card .handle{width:52px;flex:none;display:none;place-items:center;color:var(--sub);touch-action:none;cursor:grab}
+.reorder .card .handle{display:grid}
+.reorder .card .more{display:none}
+.card.flash{animation:flash .5s}
+@keyframes flash{0%{background:var(--accent);}100%{background:var(--card)}}
+.card.dragging{position:fixed;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:none;margin:0}
+.ph{border:2px dashed var(--line);border-radius:var(--r);margin-bottom:10px}
+.empty{text-align:center;color:var(--sub);padding:40px 10px;line-height:1.7}
+
+/* bottom bar */
+#bottom{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(var(--safe-b) + 12px);
+  background:linear-gradient(to top,var(--bg) 70%,transparent);display:flex;gap:10px;justify-content:center}
+#bottom .inner{display:flex;gap:10px;width:100%;max-width:720px}
+#bottom .btn{flex:1}
+#bottom .add{flex:none;width:56px;font-size:26px;padding:10px 0;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+
+/* sheet */
+.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:80;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:720px;border-radius:18px 18px 0 0;padding:16px 16px calc(var(--safe-b) + 16px);max-height:92vh;overflow:auto}
+.sheet h2{font-size:17px;margin:4px 0 14px;text-align:center}
+.sheet textarea{min-height:180px;resize:vertical;line-height:1.5}
+.sheet .row{display:flex;gap:10px;margin-top:6px}
+.sheet .row .btn{flex:1}
+
+/* sequence */
+#seq{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
+#seq .top{display:flex;align-items:center;padding:calc(var(--safe-t) + 10px) 12px 6px}
+#seq .top .title{flex:1;text-align:center;font-weight:600}
+#seq .body{flex:1;overflow:auto;padding:4px 16px 16px;max-width:720px;width:100%;margin:0 auto}
+.progress{height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin:6px 0 4px}
+.progress i{display:block;height:100%;background:var(--accent);transition:width .25s}
+.count{text-align:center;font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;margin:10px 0 2px}
+.count small{font-size:18px;color:var(--sub);font-weight:600}
+.status{text-align:center;color:var(--sub);font-size:14px;min-height:20px;margin-bottom:12px}
+.status.ok{color:var(--ok);font-weight:600}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:12px;margin-bottom:6px;background:var(--card);border:1px solid var(--line)}
+.steps li .n{flex:none;width:24px;height:24px;border-radius:12px;background:var(--chip);display:grid;place-items:center;font-size:12px;font-weight:700}
+.steps li .tx{min-width:0;flex:1}
+.steps li .tx .t{font-weight:600;font-size:15px}
+.steps li .tx .b{color:var(--sub);font-size:13px;white-space:pre-wrap;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.steps li.done{opacity:.45}
+.steps li.done .n{background:var(--ok);color:#fff}
+.steps li.next{border:2px solid var(--accent)}
+.steps li.next .n{background:var(--accent);color:#fff}
+#seq .foot{padding:10px 16px calc(var(--safe-b) + 14px);max-width:720px;width:100%;margin:0 auto}
+#seqNext{font-size:19px;padding:20px 14px;border-radius:16px}
+#seqNext .sub{display:block;font-size:13px;font-weight:500;opacity:.85;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctrl{display:flex;gap:8px;margin-top:10px}
+.ctrl button{flex:1;padding:11px 4px;border-radius:12px;background:var(--chip);font-size:14px;font-weight:600}
+.ctrl button:disabled{opacity:.35}
+
+#toast{position:fixed;left:50%;top:calc(var(--safe-t) + 14px);transform:translate(-50%,-80px);background:var(--ink);color:var(--bg);
+  padding:10px 18px;border-radius:22px;font-size:14px;font-weight:600;z-index:100;transition:transform .25s;max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#toast.show{transform:translate(-50%,0)}
+#copyHelper{position:fixed;left:-9999px;top:0;opacity:0}
+</style>
+</head>
+<body>
+
+<!-- ログイン -->
+<div id="login" class="hidden">
+  <h1>コピペ</h1>
+  <p>定型文をためて、順番に貼り付ける</p>
+  <form id="loginForm">
+    <input class="field" id="email" type="email" placeholder="メールアドレス" autocomplete="username" required>
+    <input class="field" id="password" type="password" placeholder="パスワード" autocomplete="current-password" required>
+    <button class="btn" type="submit">ログイン</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<!-- メイン -->
+<div id="app" class="hidden">
+  <div class="wrap">
+    <header>
+      <h1>コピペ</h1>
+      <span id="offline" class="hidden">オフライン</span>
+      <button class="pill" id="reorderBtn">並べ替え</button>
+      <button class="icon-btn" id="menuBtn" aria-label="メニュー">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+    </header>
+    <div id="sets"></div>
+    <div class="setbar"><span id="setInfo"></span><button id="setEditBtn">セットを編集</button></div>
+    <ul id="items"></ul>
+  </div>
+  <div id="bottom"><div class="inner">
+    <button class="btn add" id="addBtn" aria-label="追加">＋</button>
+    <button class="btn" id="seqBtn">連続モード</button>
+  </div></div>
+</div>
+
+<!-- 連続モード -->
+<div id="seq" class="hidden">
+  <div class="top">
+    <button class="icon-btn" id="seqClose" aria-label="閉じる">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="title" id="seqTitle"></div>
+    <span style="width:40px"></span>
+  </div>
+  <div class="body">
+    <div class="progress"><i id="seqBar"></i></div>
+    <div class="count" id="seqCount"></div>
+    <div class="status" id="seqStatus"></div>
+    <ul class="steps" id="seqSteps"></ul>
+  </div>
+  <div class="foot">
+    <button class="btn" id="seqNext"></button>
+    <div class="ctrl">
+      <button id="seqBack">◀ 1つ戻る</button>
+      <button id="seqAgain">もう一度コピー</button>
+      <button id="seqSkip">飛ばす ▶</button>
+    </div>
+    <div class="ctrl"><button id="seqReset">最初から</button></div>
+  </div>
+</div>
+
+<div id="sheetRoot"></div>
+<div id="toast"></div>
+<textarea id="copyHelper" readonly></textarea>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL = 'https://oqtyorwlrnrcyjxiassg.supabase.co';
+const SB_KEY = 'sb_publishable_5KRsDfHG07lsUL7uUr6zpQ_2ehucxbJ';
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const $ = s => document.querySelector(s);
+const CACHE_KEY = 'cp_cache_v1', CUR_KEY = 'cp_current_set', SEQ_KEY = id => 'cp_seq_' + id;
+const S = { sets: [], items: [], cur: null, online: true, reorder: false, user: null, seqOpen: false, lastCopied: -1 };
+
+/* ---------- 共通 ---------- */
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+let toastTimer;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
+function saveCache(){ try{ localStorage.setItem(CACHE_KEY, JSON.stringify({ sets: S.sets, items: S.items })); }catch(e){} }
+function loadCache(){ try{ const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if(c){ S.sets = c.sets || []; S.items = c.items || []; return true; } }catch(e){} return false; }
+function setOnline(v){ S.online = v; $('#offline').classList.toggle('hidden', v); }
+function itemsOf(setId){ return S.items.filter(i => i.set_id === setId).sort((a,b) => a.position - b.position); }
+function curSet(){ return S.sets.find(s => s.id === S.cur); }
+function label(it){ return (it.title || '').trim() || (it.body || '').split('\n').find(l => l.trim()) || '（空）'; }
+function needOnline(){ if(!S.online){ toast('オフラインのため編集できません'); return false; } return true; }
+
+// コピー（iOS Safari対応のフォールバックつき）
+async function copyText(text){
+  try{
+    if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(text); return true; }
+  }catch(e){}
+  const ta = $('#copyHelper'); ta.value = text; ta.removeAttribute('readonly');
+  ta.contentEditable = true; ta.readOnly = false;
+  const range = document.createRange(); range.selectNodeContents(ta);
+  const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+  ta.setSelectionRange(0, text.length);
+  let ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
+  ta.blur(); sel.removeAllRanges(); ta.setAttribute('readonly','');
+  return ok;
+}
+
+/* ---------- 読み込み ---------- */
+async function load(){
+  try{
+    const [a, b] = await Promise.all([
+      sb.from('cp_sets').select('*').order('position'),
+      sb.from('cp_items').select('*').order('position'),
+    ]);
+    if(a.error) throw a.error; if(b.error) throw b.error;
+    S.sets = a.data; S.items = b.data; setOnline(true);
+    if(!S.sets.length){
+      const { data, error } = await sb.from('cp_sets').insert({ name: 'よく使う', position: 1 }).select().single();
+      if(!error) S.sets = [data];
+    }
+    saveCache();
+  }catch(e){
+    console.warn(e); setOnline(false);
+    if(!S.sets.length) loadCache();
+  }
+  const saved = localStorage.getItem(CUR_KEY);
+  S.cur = S.sets.some(s => s.id === saved) ? saved : (S.sets[0] && S.sets[0].id);
+  render();
+  if(S.seqOpen) renderSeq();
+}
+
+/* ---------- 描画 ---------- */
+function render(){
+  const sets = $('#sets');
+  sets.innerHTML = S.sets.map(s => `<button class="chip ${s.id === S.cur ? 'on' : ''}" data-id="${s.id}">${esc(s.name)}</button>`).join('')
+    + `<button class="chip add" id="addSet">＋ セット</button>`;
+  const list = itemsOf(S.cur);
+  const set = curSet();
+  $('#setInfo').textContent = set ? `${set.name}・${list.length}件` : '';
+  $('#app').classList.toggle('reorder', S.reorder);
+  $('#reorderBtn').classList.toggle('on', S.reorder);
+  $('#reorderBtn').textContent = S.reorder ? '完了' : '並べ替え';
+  $('#seqBtn').disabled = !list.length;
+  $('#seqBtn').style.opacity = list.length ? 1 : .4;
+  const ul = $('#items');
+  if(!list.length){
+    ul.innerHTML = `<li class="empty">まだ項目がありません。<br>下の「＋」から定型文を追加してください。</li>`;
+    return;
+  }
+  ul.innerHTML = list.map((it, i) => `
+    <li class="card" data-id="${it.id}">
+      <button class="main" data-act="copy">
+        <div class="num">${i + 1}</div>
+        <div class="t">${esc(label(it))}</div>
+        ${it.title && it.body ? `<div class="b">${esc(it.body)}</div>` : ''}
+      </button>
+      <button class="more" data-act="edit" aria-label="編集">…</button>
+      <div class="handle" aria-label="ドラッグで移動">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="6" width="16" height="2" rx="1"/><rect x="4" y="11" width="16" height="2" rx="1"/><rect x="4" y="16" width="16" height="2" rx="1"/></svg>
+      </div>
+    </li>`).join('');
+}
+
+/* ---------- セット ---------- */
+$('#sets').addEventListener('click', async e => {
+  const b = e.target.closest('.chip'); if(!b) return;
+  if(b.id === 'addSet'){
+    if(!needOnline()) return;
+    const name = (prompt('新しいセットの名前') || '').trim(); if(!name) return;
+    const pos = Math.max(0, ...S.sets.map(s => s.position)) + 1;
+    const { data, error } = await sb.from('cp_sets').insert({ name, position: pos }).select().single();
+    if(error){ toast('保存できませんでした'); return; }
+    S.sets.push(data); S.cur = data.id; localStorage.setItem(CUR_KEY, S.cur); saveCache(); render();
+    return;
+  }
+  S.cur = b.dataset.id; localStorage.setItem(CUR_KEY, S.cur); render();
+});
+
+$('#setEditBtn').addEventListener('click', () => {
+  const set = curSet(); if(!set) return;
+  openSheet(`
+    <h2>セットを編集</h2>
+    <input class="field" id="setName" value="${esc(set.name)}" placeholder="セットの名前">
+    <div class="row"><button class="btn ghost" data-close>キャンセル</button><button class="btn" id="setSave">保存</button></div>
+    <button class="btn danger" id="setDel" style="margin-top:14px">このセットを削除</button>`);
+  $('#setSave').onclick = async () => {
+    if(!needOnline()) return;
+    const name = $('#setName').value.trim(); if(!name) return;
+    const { error } = await sb.from('cp_sets').update({ name }).eq('id', set.id);
+    if(error){ toast('保存できませんでした'); return; }
+    set.name = name; saveCache(); closeSheet(); render();
+  };
+  $('#setDel').onclick = async () => {
+    if(!needOnline()) return;
+    if(S.sets.length <= 1){ toast('最後のセットは削除できません'); return; }
+    const n = itemsOf(set.id).length;
+    if(!confirm(`「${set.name}」と中の${n}件を削除します。元に戻せません。よろしいですか？`)) return;
+    const { error } = await sb.from('cp_sets').delete().eq('id', set.id);
+    if(error){ toast('削除できませんでした'); return; }
+    S.sets = S.sets.filter(s => s.id !== set.id); S.items = S.items.filter(i => i.set_id !== set.id);
+    S.cur = S.sets[0].id; localStorage.setItem(CUR_KEY, S.cur); saveCache(); closeSheet(); render();
+  };
+});
+
+/* ---------- 項目 ---------- */
+$('#items').addEventListener('click', async e => {
+  if(S.reorder) return;
+  const btn = e.target.closest('[data-act]'); if(!btn) return;
+  const li = btn.closest('.card'); const it = S.items.find(i => i.id === li.dataset.id); if(!it) return;
+  if(btn.dataset.act === 'copy'){
+    const ok = await copyText(it.body || it.title);
+    li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash');
+    toast(ok ? `コピーしました：${label(it)}` : 'コピーできませんでした');
+  } else openEditor(it);
+});
+
+$('#addBtn').addEventListener('click', () => { if(needOnline()) openEditor(null); });
+
+function openEditor(it){
+  const isNew = !it;
+  openSheet(`
+    <h2>${isNew ? '項目を追加' : '項目を編集'}</h2>
+    <input class="field" id="edTitle" placeholder="タイトル（省略可）" value="${esc(it?.title)}">
+    <textarea class="field" id="edBody" placeholder="コピーする文章">${esc(it?.body)}</textarea>
+    ${!isNew && S.sets.length > 1 ? `<label style="font-size:13px;color:var(--sub)">セット</label>
+      <select class="field" id="edSet">${S.sets.map(s => `<option value="${s.id}" ${s.id === it.set_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+    <div class="row"><button class="btn ghost" data-close>キャンセル</button><button class="btn" id="edSave">保存</button></div>
+    ${isNew ? '' : '<button class="btn danger" id="edDel" style="margin-top:14px">この項目を削除</button>'}`);
+  if(isNew) setTimeout(() => $('#edBody').focus(), 250);
+  $('#edSave').onclick = async () => {
+    if(!needOnline()) return;
+    const title = $('#edTitle').value.trim(), body = $('#edBody').value;
+    if(!title && !body.trim()){ toast('文章を入力してください'); return; }
+    if(isNew){
+      const pos = Math.max(0, ...itemsOf(S.cur).map(i => i.position)) + 1;
+      const { data, error } = await sb.from('cp_items').insert({ set_id: S.cur, title, body, position: pos }).select().single();
+      if(error){ toast('保存できませんでした'); return; }
+      S.items.push(data);
+    } else {
+      const patch = { title, body };
+      const sel = $('#edSet');
+      if(sel && sel.value !== it.set_id){ patch.set_id = sel.value; patch.position = Math.max(0, ...itemsOf(sel.value).map(i => i.position)) + 1; }
+      const { error } = await sb.from('cp_items').update(patch).eq('id', it.id);
+      if(error){ toast('保存できませんでした'); return; }
+      Object.assign(it, patch);
+    }
+    saveCache(); closeSheet(); render(); toast('保存しました');
+  };
+  if(!isNew) $('#edDel').onclick = async () => {
+    if(!needOnline()) return;
+    if(!confirm(`「${label(it)}」を削除します。よろしいですか？`)) return;
+    const { error } = await sb.from('cp_items').delete().eq('id', it.id);
+    if(error){ toast('削除できませんでした'); return; }
+    S.items = S.items.filter(i => i.id !== it.id); saveCache(); closeSheet(); render();
+  };
+}
+
+/* ---------- シート ---------- */
+function openSheet(html){
+  $('#sheetRoot').innerHTML = `<div class="backdrop"><div class="sheet">${html}</div></div>`;
+  const bd = $('#sheetRoot .backdrop');
+  bd.addEventListener('click', e => { if(e.target === bd || e.target.closest('[data-close]')) closeSheet(); });
+}
+function closeSheet(){ $('#sheetRoot').innerHTML = ''; }
+
+$('#menuBtn').addEventListener('click', () => {
+  openSheet(`
+    <h2>メニュー</h2>
+    <p style="text-align:center;color:var(--sub);font-size:13px;margin:-6px 0 16px">${esc(S.user?.email || '')}</p>
+    <button class="btn ghost" id="mReload">最新の状態に更新</button>
+    <button class="btn danger" id="mLogout" style="margin-top:10px">ログアウト</button>
+    <button class="btn ghost" data-close style="margin-top:10px">閉じる</button>`);
+  $('#mReload').onclick = async () => { closeSheet(); await load(); toast(S.online ? '更新しました' : 'オフラインです'); };
+  $('#mLogout').onclick = async () => {
+    await sb.auth.signOut(); localStorage.removeItem(CACHE_KEY); location.reload();
+  };
+});
+
+/* ---------- 並べ替え（ドラッグ） ---------- */
+$('#reorderBtn').addEventListener('click', () => {
+  if(!S.reorder && !needOnline()) return;
+  S.reorder = !S.reorder; render();
+});
+
+$('#items').addEventListener('pointerdown', e => {
+  const h = e.target.closest('.handle'); if(!h || !S.reorder) return;
+  e.preventDefault();
+  const li = h.closest('.card'); const ul = $('#items');
+  const r = li.getBoundingClientRect(); const offY = e.clientY - r.top;
+  const ph = document.createElement('li'); ph.className = 'ph'; ph.style.height = r.height + 'px';
+  li.after(ph);
+  li.classList.add('dragging');
+  Object.assign(li.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+  h.setPointerCapture(e.pointerId);
+  let raf = 0;
+  const move = ev => {
+    li.style.top = (ev.clientY - offY) + 'px';
+    const cards = [...ul.querySelectorAll('.card:not(.dragging)')];
+    const after = cards.find(c => { const b = c.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    if(after) ul.insertBefore(ph, after); else ul.appendChild(ph);
+    // 端に近づいたら自動スクロール
+    cancelAnimationFrame(raf);
+    const edge = 70, vh = window.innerHeight;
+    const dy = ev.clientY < edge ? -8 : ev.clientY > vh - edge - 90 ? 8 : 0;
+    if(dy){ const step = () => { window.scrollBy(0, dy); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
+  };
+  const up = async () => {
+    cancelAnimationFrame(raf);
+    h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+    li.classList.remove('dragging'); li.removeAttribute('style'); ph.replaceWith(li);
+    const ids = [...ul.querySelectorAll('.card')].map(c => c.dataset.id);
+    const changed = [];
+    ids.forEach((id, i) => { const it = S.items.find(x => x.id === id); if(it.position !== i + 1){ it.position = i + 1; changed.push(it); } });
+    render();
+    if(!changed.length) return;
+    saveCache();
+    const res = await Promise.all(changed.map(it => sb.from('cp_items').update({ position: it.position }).eq('id', it.id)));
+    if(res.some(r => r.error)){ toast('並び順を保存できませんでした'); load(); }
+  };
+  h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+});
+
+/* ---------- 連続モード ---------- */
+function seqIdx(){ return Math.min(parseInt(localStorage.getItem(SEQ_KEY(S.cur)) || '0', 10) || 0, itemsOf(S.cur).length); }
+function setSeqIdx(n){ localStorage.setItem(SEQ_KEY(S.cur), String(n)); }
+
+function renderSeq(){
+  const list = itemsOf(S.cur), n = list.length, idx = seqIdx();
+  $('#seqTitle').textContent = curSet()?.name || '';
+  $('#seqBar').style.width = (n ? idx / n * 100 : 0) + '%';
+  $('#seqCount').innerHTML = `${idx}<small> / ${n}</small>`;
+  const st = $('#seqStatus');
+  if(S.lastCopied >= 0 && list[S.lastCopied]){
+    st.textContent = `✓ ${S.lastCopied + 1}番をコピーしました。貼り付けてください`; st.className = 'status ok';
+  } else {
+    st.textContent = idx >= n ? '最後まで終わりました' : idx ? `${idx}番まで済み` : 'ボタンを押すと1番からコピーします';
+    st.className = 'status';
+  }
+  $('#seqSteps').innerHTML = list.map((it, i) => `
+    <li class="${i < idx ? 'done' : i === idx ? 'next' : ''}" data-i="${i}">
+      <span class="n">${i < idx ? '✓' : i + 1}</span>
+      <div class="tx"><div class="t">${esc(label(it))}</div>${it.title && it.body ? `<div class="b">${esc(it.body)}</div>` : ''}</div>
+    </li>`).join('');
+  const nb = $('#seqNext');
+  if(idx >= n){ nb.innerHTML = `最初からもう一度<span class="sub">1番：${esc(label(list[0] || {}))}</span>`; }
+  else { nb.innerHTML = `${idx + 1}番をコピー<span class="sub">${esc(label(list[idx]))}</span>`; }
+  $('#seqBack').disabled = idx === 0;
+  $('#seqSkip').disabled = idx >= n;
+  $('#seqAgain').disabled = S.lastCopied < 0;
+  const nextEl = $('#seqSteps li.next');
+  if(nextEl) nextEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+$('#seqBtn').addEventListener('click', () => {
+  if(!itemsOf(S.cur).length) return;
+  if(S.reorder){ S.reorder = false; render(); }
+  S.seqOpen = true; S.lastCopied = -1; $('#seq').classList.remove('hidden'); renderSeq();
+});
+$('#seqClose').addEventListener('click', () => { S.seqOpen = false; $('#seq').classList.add('hidden'); });
+
+$('#seqNext').addEventListener('click', async () => {
+  const list = itemsOf(S.cur); let idx = seqIdx();
+  if(idx >= list.length) idx = 0;
+  const it = list[idx];
+  const ok = await copyText(it.body || it.title);
+  if(!ok){ toast('コピーできませんでした'); return; }
+  S.lastCopied = idx; setSeqIdx(idx + 1); renderSeq();
+});
+$('#seqAgain').addEventListener('click', async () => {
+  const it = itemsOf(S.cur)[S.lastCopied]; if(!it) return;
+  const ok = await copyText(it.body || it.title);
+  toast(ok ? `もう一度コピー：${label(it)}` : 'コピーできませんでした');
+});
+$('#seqBack').addEventListener('click', () => { setSeqIdx(Math.max(0, seqIdx() - 1)); S.lastCopied = -1; renderSeq(); });
+$('#seqSkip').addEventListener('click', () => { setSeqIdx(seqIdx() + 1); S.lastCopied = -1; renderSeq(); });
+$('#seqReset').addEventListener('click', () => { setSeqIdx(0); S.lastCopied = -1; renderSeq(); });
+$('#seqSteps').addEventListener('click', e => {
+  const li = e.target.closest('li'); if(!li) return;
+  setSeqIdx(+li.dataset.i); S.lastCopied = -1; renderSeq();
+});
+
+/* ---------- ログイン ---------- */
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  const { data, error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+  if(error){ $('#loginErr').textContent = 'ログインできませんでした。メールアドレスとパスワードを確認してください'; return; }
+  S.user = data.user; showApp();
+});
+
+function showApp(){ $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); load(); }
+
+async function boot(){
+  const hasCache = loadCache();
+  const { data } = await sb.auth.getSession();
+  if(data.session){ S.user = data.session.user; showApp(); }
+  else if(hasCache && !navigator.onLine){ setOnline(false); $('#app').classList.remove('hidden'); load(); }
+  else { $('#login').classList.remove('hidden'); }
+}
+
+// アプリに戻ってきたら最新を取得（iPhone/iPad間の同期）
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && S.user && !S.reorder) load(); });
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+boot();
+</script>
+</body>
+</html>
