@@ -197,7 +197,10 @@ const SB_KEY = 'sb_publishable_5KRsDfHG07lsUL7uUr6zpQ_2ehucxbJ';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const $ = s => document.querySelector(s);
-const CACHE_KEY = 'cp_cache_v1', CUR_KEY = 'cp_current_set', SEQ_KEY = id => 'cp_seq_' + id;
+const CACHE_KEY = 'cp_cache_v1', CUR_KEY = 'cp_current_set', SEEN_KEY = 'cp_seen_veeva';
+// 連続モードの進み具合はセットごとに覚える。Notion Quickから上書きされたら（filled_atが変わったら）最初からになる
+const SEQ_KEY = id => { const s = S.sets.find(x => x.id === id); return 'cp_seq_' + id + (s && s.filled_at ? '_' + s.filled_at : ''); };
+const fmtTime = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const S = { sets: [], items: [], cur: null, online: true, reorder: false, user: null, seqOpen: false, lastCopied: -1 };
 
 /* ---------- 共通 ---------- */
@@ -206,7 +209,10 @@ let toastTimer;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 function saveCache(){ try{ localStorage.setItem(CACHE_KEY, JSON.stringify({ sets: S.sets, items: S.items })); }catch(e){} }
 function loadCache(){ try{ const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if(c){ S.sets = c.sets || []; S.items = c.items || []; return true; } }catch(e){} return false; }
-function setOnline(v){ S.online = v; $('#offline').classList.toggle('hidden', v); }
+function setOnline(v){
+  S.online = v; $('#offline').classList.toggle('hidden', v);
+  $('#offline').textContent = navigator.onLine ? '読み込めません' : 'オフライン';
+}
 function itemsOf(setId){ return S.items.filter(i => i.set_id === setId).sort((a,b) => a.position - b.position); }
 function curSet(){ return S.sets.find(s => s.id === S.cur); }
 function label(it){ return (it.title || '').trim() || (it.body || '').split('\n').find(l => l.trim()) || '（空）'; }
@@ -247,6 +253,14 @@ async function load(){
   }
   const saved = localStorage.getItem(CUR_KEY);
   S.cur = S.sets.some(s => s.id === saved) ? saved : (S.sets[0] && S.sets[0].id);
+  // Notion Quickから新しい内容が届いていたら、そのセットを開く
+  const vs = S.sets.find(s => s.kind === 'veeva-latest');
+  if(vs && vs.filled_at && localStorage.getItem(SEEN_KEY) !== vs.filled_at){
+    localStorage.setItem(SEEN_KEY, vs.filled_at);
+    S.cur = vs.id; localStorage.setItem(CUR_KEY, S.cur);
+    if(S.seqOpen){ S.lastCopied = -1; }
+    toast('Notion Quickから届きました');
+  }
   render();
   if(S.seqOpen) renderSeq();
 }
@@ -254,11 +268,13 @@ async function load(){
 /* ---------- 描画 ---------- */
 function render(){
   const sets = $('#sets');
-  sets.innerHTML = S.sets.map(s => `<button class="chip ${s.id === S.cur ? 'on' : ''}" data-id="${s.id}">${esc(s.name)}</button>`).join('')
+  sets.innerHTML = S.sets.map(s => `<button class="chip ${s.id === S.cur ? 'on' : ''}" data-id="${s.id}">${s.kind === 'veeva-latest' ? '⌘ ' : ''}${esc(s.name)}</button>`).join('')
     + `<button class="chip add" id="addSet">＋ セット</button>`;
   const list = itemsOf(S.cur);
   const set = curSet();
-  $('#setInfo').textContent = set ? `${set.name}・${list.length}件` : '';
+  $('#setInfo').textContent = !set ? '' : set.kind === 'veeva-latest'
+    ? (set.filled_at ? `Notion Quickから ${fmtTime(set.filled_at)} 受信・${list.length}件` : 'Notion Quickから届きます')
+    : `${set.name}・${list.length}件`;
   $('#app').classList.toggle('reorder', S.reorder);
   $('#reorderBtn').classList.toggle('on', S.reorder);
   $('#reorderBtn').textContent = S.reorder ? '完了' : '並べ替え';
@@ -266,7 +282,9 @@ function render(){
   $('#seqBtn').style.opacity = list.length ? 1 : .4;
   const ul = $('#items');
   if(!list.length){
-    ul.innerHTML = `<li class="empty">まだ項目がありません。<br>下の「＋」から定型文を追加してください。</li>`;
+    ul.innerHTML = set && set.kind === 'veeva-latest'
+      ? `<li class="empty">Notion Quickでまとめを作り、<br>下のバーの⌘ボタンを押すとここに届きます。</li>`
+      : `<li class="empty">まだ項目がありません。<br>下の「＋」から定型文を追加してください。</li>`;
     return;
   }
   ul.innerHTML = list.map((it, i) => `
