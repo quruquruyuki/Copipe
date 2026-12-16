@@ -62,7 +62,18 @@ header h1{font-size:22px;margin:0;flex:1}
 #items{list-style:none;margin:0;padding:0}
 .card{background:var(--card);border-radius:var(--r);margin-bottom:10px;display:flex;align-items:stretch;
   box-shadow:0 1px 0 rgba(0,0,0,.04);border:1px solid var(--line);user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.card .main{flex:1;min-width:0;padding:13px 4px 13px 14px;text-align:left}
+.card .main{flex:1;min-width:0;padding:13px 4px 13px 14px;text-align:left;display:flex;align-items:center;gap:12px}
+.card .txt{flex:1;min-width:0}
+.thumb{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--chip)}
+.sthumb{flex:none;width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--chip)}
+.imgbox{margin:2px 0 12px}
+#edImgWrap{position:relative;margin-bottom:10px}
+#edImg{display:block;max-width:100%;max-height:240px;border-radius:12px;border:1px solid var(--line);margin:0 auto}
+.imgdel{position:absolute;top:6px;right:6px;width:32px;height:32px;border-radius:16px;background:rgba(0,0,0,.6);color:#fff;font-size:18px}
+.imgbtns{display:flex;gap:8px}
+.imgbtns .btn{flex:1;padding:11px;font-size:14px;text-align:center}
+.imgnote{font-size:12px;color:var(--sub);margin:8px 2px 0}
+.sheet img.big{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:12px;-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto}
 .card .num{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
 .card .t{font-weight:600;margin:1px 0 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card .b{color:var(--sub);font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-all}
@@ -218,7 +229,7 @@ function setOnline(v){
 }
 function itemsOf(setId){ return S.items.filter(i => i.set_id === setId).sort((a,b) => a.position - b.position); }
 function curSet(){ return S.sets.find(s => s.id === S.cur); }
-function label(it){ return (it.title || '').trim() || (it.body || '').split('\n').find(l => l.trim()) || '（空）'; }
+function label(it){ return (it.title || '').trim() || (it.body || '').split('\n').find(l => l.trim()) || (it.image_path ? '画像' : '（空）'); }
 function needOnline(){ if(!S.online){ toast('オフラインのため編集できません'); return false; } return true; }
 
 // コピー（iOS Safari対応のフォールバックつき）
@@ -234,6 +245,97 @@ async function copyText(text){
   let ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
   ta.blur(); sel.removeAllRanges(); ta.setAttribute('readonly','');
   return ok;
+}
+
+/* ---------- 画像 ---------- */
+// 画像はSupabase Storage（非公開）に置き、端末にもPNGでとっておく（すぐコピーでき、圏外でも使える）
+const IMG_BUCKET = 'copipe';
+const imgMem = new Map(), imgUrl = new Map();
+let idbP;
+function idb(){
+  if(!idbP) idbP = new Promise((res, rej) => {
+    const r = indexedDB.open('copipe', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return idbP;
+}
+async function idbGet(k){ const db = await idb(); return new Promise((res, rej) => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function idbPut(k, v){ const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function idbDel(k){ const db = await idb(); return new Promise(res => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').delete(k); t.oncomplete = res; t.onerror = res; }); }
+
+async function toPng(blob){
+  if(blob.type === 'image/png') return blob;
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+// 保存前に長い辺を2000pxまでに縮める（写真はJPEG、スクショなどPNGはPNGのまま）
+async function prepImage(blob){
+  const bmp = await createImageBitmap(blob);
+  const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+  const isPng = blob.type === 'image/png';
+  if(s === 1 && (isPng || blob.type === 'image/jpeg')) return blob;
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, isPng ? 'image/png' : 'image/jpeg', 0.9));
+}
+// コピー用のPNGを取り出す（メモリ → 端末 → Supabaseの順）
+function getPng(path){
+  if(imgMem.has(path)) return imgMem.get(path);
+  const p = (async () => {
+    let b = await idbGet(path).catch(() => null);
+    if(b) return b;
+    const { data, error } = await sb.storage.from(IMG_BUCKET).download(path);
+    if(error) throw error;
+    b = await toPng(data);
+    idbPut(path, b).catch(() => {});
+    return b;
+  })();
+  p.catch(() => imgMem.delete(path));
+  imgMem.set(path, p);
+  return p;
+}
+async function imgSrc(path){
+  if(imgUrl.has(path)) return imgUrl.get(path);
+  const u = URL.createObjectURL(await getPng(path)); imgUrl.set(path, u); return u;
+}
+function fillThumbs(root){
+  root.querySelectorAll('img[data-path]').forEach(img => {
+    imgSrc(img.dataset.path).then(u => { img.src = u; }).catch(() => { img.alt = '読み込めません'; });
+  });
+}
+async function removeImage(path){
+  if(!path) return;
+  await sb.storage.from(IMG_BUCKET).remove([path]).catch(() => {});
+  idbDel(path); imgMem.delete(path);
+}
+const thumb = (it, cls = 'thumb') => it.image_path ? `<img class="${cls}" data-path="${esc(it.image_path)}" alt="">` : '';
+
+// 項目をコピー：画像があれば画像、なければ文章
+async function copyItem(it){
+  if(!it.image_path) return copyText(it.body || it.title);
+  if(navigator.clipboard && window.ClipboardItem){
+    try{
+      // Safariはクリックの直後に書き込む必要があるので、画像の準備（Promise）ごと渡す
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': getPng(it.image_path) })]);
+      return true;
+    }catch(e){ console.warn(e); }
+  }
+  showImage(it); return 'fallback';
+}
+// コピーできない環境では画像を大きく出し、長押しでコピーしてもらう
+function showImage(it){
+  openSheet(`
+    <h2>長押しして「コピー」</h2>
+    <img class="big" data-path="${esc(it.image_path)}" alt="">
+    <button class="btn ghost" data-close style="margin-top:12px">閉じる</button>`);
+  fillThumbs($('#sheetRoot'));
+}
+function copiedMsg(it, ok){
+  if(ok === 'fallback') return null;
+  return ok ? (it.image_path ? `画像をコピーしました：${label(it)}` : `コピーしました：${label(it)}`) : 'コピーできませんでした';
 }
 
 /* ---------- 読み込み ---------- */
@@ -293,15 +395,19 @@ function render(){
   ul.innerHTML = list.map((it, i) => `
     <li class="card" data-id="${it.id}">
       <button class="main" data-act="copy">
-        <div class="num">${i + 1}</div>
-        <div class="t">${esc(label(it))}</div>
-        ${it.title && it.body ? `<div class="b">${esc(it.body)}</div>` : ''}
+        <div class="txt">
+          <div class="num">${i + 1}${it.image_path ? '・画像' : ''}</div>
+          <div class="t">${esc(label(it))}</div>
+          ${it.title && it.body ? `<div class="b">${esc(it.body)}</div>` : ''}
+        </div>
+        ${thumb(it)}
       </button>
       <button class="more" data-act="edit" aria-label="編集">…</button>
       <div class="handle" aria-label="ドラッグで移動">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="6" width="16" height="2" rx="1"/><rect x="4" y="11" width="16" height="2" rx="1"/><rect x="4" y="16" width="16" height="2" rx="1"/></svg>
       </div>
     </li>`).join('');
+  fillThumbs(ul);
 }
 
 /* ---------- セット ---------- */
@@ -338,8 +444,10 @@ $('#setEditBtn').addEventListener('click', () => {
     if(S.sets.length <= 1){ toast('最後のセットは削除できません'); return; }
     const n = itemsOf(set.id).length;
     if(!confirm(`「${set.name}」と中の${n}件を削除します。元に戻せません。よろしいですか？`)) return;
+    const paths = itemsOf(set.id).map(i => i.image_path).filter(Boolean);
     const { error } = await sb.from('cp_sets').delete().eq('id', set.id);
     if(error){ toast('削除できませんでした'); return; }
+    paths.forEach(removeImage);
     S.sets = S.sets.filter(s => s.id !== set.id); S.items = S.items.filter(i => i.set_id !== set.id);
     S.cur = S.sets[0].id; localStorage.setItem(CUR_KEY, S.cur); saveCache(); closeSheet(); render();
   };
@@ -351,9 +459,9 @@ $('#items').addEventListener('click', async e => {
   const btn = e.target.closest('[data-act]'); if(!btn) return;
   const li = btn.closest('.card'); const it = S.items.find(i => i.id === li.dataset.id); if(!it) return;
   if(btn.dataset.act === 'copy'){
-    const ok = await copyText(it.body || it.title);
+    const ok = await copyItem(it);
     li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash');
-    toast(ok ? `コピーしました：${label(it)}` : 'コピーできませんでした');
+    const m = copiedMsg(it, ok); if(m) toast(m);
   } else openEditor(it);
 });
 
@@ -365,35 +473,89 @@ function openEditor(it){
     <h2>${isNew ? '項目を追加' : '項目を編集'}</h2>
     <input class="field" id="edTitle" placeholder="タイトル（省略可）" value="${esc(it?.title)}">
     <textarea class="field" id="edBody" placeholder="コピーする文章">${esc(it?.body)}</textarea>
+    <div class="imgbox">
+      <div id="edImgWrap" class="hidden"><img id="edImg" alt=""><button class="imgdel" id="edImgDel" aria-label="画像を外す">×</button></div>
+      <div class="imgbtns">
+        <label class="btn ghost">写真・ファイル<input type="file" id="edFile" accept="image/*" hidden></label>
+        <button class="btn ghost" id="edPaste">クリップボードから</button>
+      </div>
+      <p class="imgnote">画像を付けると、タップしたとき画像をコピーします（文章はメモとして表示）</p>
+    </div>
     ${!isNew && S.sets.length > 1 ? `<label style="font-size:13px;color:var(--sub)">セット</label>
       <select class="field" id="edSet">${S.sets.map(s => `<option value="${s.id}" ${s.id === it.set_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
     <div class="row"><button class="btn ghost" data-close>キャンセル</button><button class="btn" id="edSave">保存</button></div>
     ${isNew ? '' : '<button class="btn danger" id="edDel" style="margin-top:14px">この項目を削除</button>'}`);
   if(isNew) setTimeout(() => $('#edBody').focus(), 250);
+
+  // 画像の状態：newBlob＝付け替える画像、removed＝外した
+  const img = { newBlob: null, removed: false, url: null };
+  const showPreview = src => { $('#edImg').src = src; $('#edImgWrap').classList.remove('hidden'); };
+  if(it?.image_path) imgSrc(it.image_path).then(showPreview).catch(() => {});
+  const setImage = async blob => {
+    if(!blob || !blob.type.startsWith('image/')){ toast('画像が見つかりません'); return; }
+    try{
+      img.newBlob = await prepImage(blob); img.removed = false;
+      if(img.url) URL.revokeObjectURL(img.url);
+      img.url = URL.createObjectURL(img.newBlob); showPreview(img.url);
+    }catch(e){ console.warn(e); toast('この画像は読み込めませんでした'); }
+  };
+  $('#edFile').onchange = e => { const f = e.target.files[0]; if(f) setImage(f); e.target.value = ''; };
+  $('#edPaste').onclick = async () => {
+    try{
+      const items = await navigator.clipboard.read();
+      for(const ci of items){ const t = ci.types.find(t => t.startsWith('image/')); if(t){ setImage(await ci.getType(t)); return; } }
+      toast('クリップボードに画像がありません');
+    }catch(e){ console.warn(e); toast('クリップボードを読めませんでした'); }
+  };
+  // iPadのキーボードやパソコンでの貼り付け（⌘V）にも対応
+  $('#sheetRoot .sheet').addEventListener('paste', e => {
+    const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+    if(f){ e.preventDefault(); setImage(f); }
+  });
+  $('#edImgDel').onclick = () => { img.newBlob = null; img.removed = true; $('#edImgWrap').classList.add('hidden'); };
+
   $('#edSave').onclick = async () => {
     if(!needOnline()) return;
     const title = $('#edTitle').value.trim(), body = $('#edBody').value;
-    if(!title && !body.trim()){ toast('文章を入力してください'); return; }
-    if(isNew){
-      const pos = Math.max(0, ...itemsOf(S.cur).map(i => i.position)) + 1;
-      const { data, error } = await sb.from('cp_items').insert({ set_id: S.cur, title, body, position: pos }).select().single();
-      if(error){ toast('保存できませんでした'); return; }
-      S.items.push(data);
-    } else {
+    const willHaveImage = img.newBlob || (it?.image_path && !img.removed);
+    if(!title && !body.trim() && !willHaveImage){ toast('文章か画像を入れてください'); return; }
+    const btn = $('#edSave'); btn.disabled = true; btn.textContent = '保存中…';
+    try{
       const patch = { title, body };
-      const sel = $('#edSet');
-      if(sel && sel.value !== it.set_id){ patch.set_id = sel.value; patch.position = Math.max(0, ...itemsOf(sel.value).map(i => i.position)) + 1; }
-      const { error } = await sb.from('cp_items').update(patch).eq('id', it.id);
-      if(error){ toast('保存できませんでした'); return; }
-      Object.assign(it, patch);
+      let uploaded = null;
+      if(img.newBlob){
+        const ext = img.newBlob.type === 'image/png' ? 'png' : 'jpg';
+        uploaded = `${S.user.id}/${crypto.randomUUID()}.${ext}`;
+        const { error } = await sb.storage.from(IMG_BUCKET).upload(uploaded, img.newBlob, { contentType: img.newBlob.type });
+        if(error) throw error;
+        patch.image_path = uploaded;
+        toPng(img.newBlob).then(p => { idbPut(uploaded, p); imgMem.set(uploaded, Promise.resolve(p)); }).catch(() => {});
+      } else if(img.removed) patch.image_path = null;
+      const oldPath = it?.image_path;
+      if(isNew){
+        patch.set_id = S.cur; patch.position = Math.max(0, ...itemsOf(S.cur).map(i => i.position)) + 1;
+        const { data, error } = await sb.from('cp_items').insert(patch).select().single();
+        if(error) throw error;
+        S.items.push(data);
+      } else {
+        const sel = $('#edSet');
+        if(sel && sel.value !== it.set_id){ patch.set_id = sel.value; patch.position = Math.max(0, ...itemsOf(sel.value).map(i => i.position)) + 1; }
+        const { error } = await sb.from('cp_items').update(patch).eq('id', it.id);
+        if(error) throw error;
+        Object.assign(it, patch);
+        if(oldPath && (uploaded || img.removed)) removeImage(oldPath);
+      }
+      saveCache(); closeSheet(); render(); toast('保存しました');
+    }catch(e){
+      console.warn(e); toast('保存できませんでした'); btn.disabled = false; btn.textContent = '保存';
     }
-    saveCache(); closeSheet(); render(); toast('保存しました');
   };
   if(!isNew) $('#edDel').onclick = async () => {
     if(!needOnline()) return;
     if(!confirm(`「${label(it)}」を削除します。よろしいですか？`)) return;
     const { error } = await sb.from('cp_items').delete().eq('id', it.id);
     if(error){ toast('削除できませんでした'); return; }
+    removeImage(it.image_path);
     S.items = S.items.filter(i => i.id !== it.id); saveCache(); closeSheet(); render();
   };
 }
@@ -483,7 +645,9 @@ function renderSeq(){
     <li class="${i < idx ? 'done' : i === idx ? 'next' : ''}" data-i="${i}">
       <span class="n">${i < idx ? '✓' : i + 1}</span>
       <div class="tx"><div class="t">${esc(label(it))}</div>${it.title && it.body ? `<div class="b">${esc(it.body)}</div>` : ''}</div>
+      ${thumb(it, 'sthumb')}
     </li>`).join('');
+  fillThumbs($('#seqSteps'));
   const nb = $('#seqNext');
   if(idx >= n){ nb.innerHTML = `最初からもう一度<span class="sub">1番：${esc(label(list[0] || {}))}</span>`; }
   else { nb.innerHTML = `${idx + 1}番をコピー<span class="sub">${esc(label(list[idx]))}</span>`; }
@@ -505,14 +669,14 @@ $('#seqNext').addEventListener('click', async () => {
   const list = itemsOf(S.cur); let idx = seqIdx();
   if(idx >= list.length) idx = 0;
   const it = list[idx];
-  const ok = await copyText(it.body || it.title);
+  const ok = await copyItem(it);
   if(!ok){ toast('コピーできませんでした'); return; }
   S.lastCopied = idx; setSeqIdx(idx + 1); renderSeq();
 });
 $('#seqAgain').addEventListener('click', async () => {
   const it = itemsOf(S.cur)[S.lastCopied]; if(!it) return;
-  const ok = await copyText(it.body || it.title);
-  toast(ok ? `もう一度コピー：${label(it)}` : 'コピーできませんでした');
+  const ok = await copyItem(it);
+  const m = copiedMsg(it, ok); if(m) toast(ok === true ? 'もう一度' + m : m);
 });
 $('#seqBack').addEventListener('click', () => { setSeqIdx(Math.max(0, seqIdx() - 1)); S.lastCopied = -1; renderSeq(); });
 $('#seqSkip').addEventListener('click', () => { setSeqIdx(seqIdx() + 1); S.lastCopied = -1; renderSeq(); });
